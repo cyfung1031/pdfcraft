@@ -11264,19 +11264,26 @@ trailer << /Root 1 0 R >>
             content.len()
         );
         let pdf = Arc::new(pdf.into_bytes());
-        let ink = |config: RenderConfig| {
+        let render = |config: RenderConfig| {
             let mut r = PageRenderer::new(pdf.clone(), config);
             let p = r.render(RenderRequest { page: 0, kind: RequestKind::Pixels, tile: None, scale: 1.0, tag: 0, ..Default::default() });
             assert!(p.error.is_none(), "{base_font}: {:?}", p.error);
-            p.rgba.as_chunks::<4>().0.iter().filter(|c| c[0] < 128).count()
+            p.rgba
         };
+        let ink = |rgba: &[u8]| rgba.as_chunks::<4>().0.iter().filter(|c| c[0] < 128).count();
         // Two to four glyphs at 40 pt cover several hundred dark pixels; a blank run has none.
-        let shown = ink(RenderConfig { system_fonts: true, ..RenderConfig::default() });
-        assert!(shown > 300, "{base_font}: the text is drawn ({shown} dark pixels)");
+        let shown = render(RenderConfig { system_fonts: true, ..RenderConfig::default() });
+        assert!(ink(&shown) > 300, "{base_font}: the text is drawn ({} dark pixels)", ink(&shown));
         // Off by default: exports, printing and OCR render without an installed font, so
         // nothing drawn with one can be saved (licences.md; docs/development.md "Fonts and attribution").
-        let saved = ink(RenderConfig::default());
-        assert!(saved < 50, "{base_font}: not drawn without system_fonts ({saved} dark pixels)");
+        let saved = render(RenderConfig::default());
+        if super::substitute::resolve(&query).is_some() {
+            // A bundled craft-fonts stand-in draws the collection and comes before any installed
+            // face, so turning installed fonts off changes nothing.
+            assert!(saved == shown, "{base_font}: the bundled stand-in draws the same page without system_fonts");
+        } else {
+            assert!(ink(&saved) < 50, "{base_font}: not drawn without system_fonts ({} dark pixels)", ink(&saved));
+        }
         if encoding == "GBK-EUC-H" {
             #[cfg(target_os = "windows")]
             gbk_glyphs::assert_expected_glyphs(&pdf, base_font);
